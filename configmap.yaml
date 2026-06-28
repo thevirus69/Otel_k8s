@@ -1,0 +1,31 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: otel-config
+  namespace: observability-poc
+data:
+  collector.yaml: |
+    receivers:
+      k8s_cluster:
+
+    processors:
+      memory_limiter:
+        check_interval: 5s
+        limit_mib: 256
+
+      batch:
+
+    exporters:
+      debug:
+        verbosity: detailed
+      otlp:
+        endpoint: otel-gateway:4317
+        tls:
+          insecure: true
+
+    service:
+      pipelines:
+        metrics:
+          receivers: [k8s_cluster]
+          processors: [memory_limiter, batch]
+          exporters: [otlp, debug]

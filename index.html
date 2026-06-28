@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Kubernetes Observability UI - Live</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:Arial,sans-serif;background:#0b1220;color:#eef2f7}
+.wrap{max-width:1200px;margin:auto;padding:22px}
+.hidden{display:none}
+.header{display:flex;justify-content:space-between;align-items:center;margin-bottom:18px}
+.small{color:#94a3b8;font-size:13px}
+.cards,.metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}
+.card,.metric,.panel{background:#121b2d;border:1px solid #223247;border-radius:14px;padding:18px}
+.metric{cursor:pointer;border-top:4px solid #64748b}
+.metric.red{border-top-color:#ef4444}.metric.amber{border-top-color:#f59e0b}
+.metric.zero{opacity:.6}
+.metric:hover{background:#162338}
+.num{font-size:34px;font-weight:bold;margin-top:8px}
+.big{font-size:42px;font-weight:bold;margin:8px 0}
+.health{height:10px;background:#223247;border-radius:8px;overflow:hidden}
+.health>div{height:100%;background:#22c55e;transition:width .4s}
+table{width:100%;border-collapse:collapse;background:#121b2d;border-radius:12px;overflow:hidden}
+th,td{padding:14px;border-bottom:1px solid #223247;text-align:left}
+th{background:#162338;color:#9fb1c6}
+tbody tr:hover{background:#17263d;cursor:pointer}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:8px}
+.g{background:#22c55e}.y{background:#f59e0b}.r{background:#ef4444}
+.badge{background:#243247;padding:3px 10px;border-radius:16px}
+.grid{display:grid;grid-template-columns:2fr 1fr;gap:16px}
+.item{padding:10px 0;border-bottom:1px solid #223247}
+.back{cursor:pointer;color:#7dd3fc;margin-bottom:14px;display:inline-block}
+.btn{background:#1e2a40;border:1px solid #2b3d55;color:#cfe0f2;padding:7px 12px;border-radius:9px;cursor:pointer;font-size:13px}
+.btn:hover{background:#26344e}
+#overlay{position:fixed;inset:0;background:rgba(0,0,0,.65);display:none;align-items:center;justify-content:center}
+#modal{background:#121b2d;border:1px solid #2b3d55;border-radius:16px;width:min(520px,90vw);padding:22px;max-height:80vh;overflow:auto}
+#modal h3{margin-top:0}
+.close{float:right;cursor:pointer;color:#7dd3fc}
+#err{background:#3b1620;border:1px solid #7f1d1d;color:#fecaca;padding:12px 16px;border-radius:10px;margin-bottom:16px;display:none}
+.muted{color:#64748b;font-size:12px;margin-top:6px}
+@media(max-width:900px){.cards,.metrics,.grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<div id="err"></div>
+
+<!-- ===================== FLEET VIEW ===================== -->
+<div id="fleet">
+<div class="header">
+  <div><h2 style="margin:0">Kubernetes Fleet</h2><div class="small" id="fleetSub">Live • ClickHouse</div></div>
+  <div style="text-align:right">
+    <div class="small" id="refreshInfo">Last refresh • —</div>
+    <button class="btn" onclick="loadFleet()" style="margin-top:6px">↻ Refresh</button>
+  </div>
+</div>
+
+<div class="cards">
+<div class="card"><div class="small">Clusters</div><div class="num" id="cClusters">—</div></div>
+<div class="card"><div class="small">Healthy</div><div class="num" id="cHealthy">—</div></div>
+<div class="card"><div class="small">Warning</div><div class="num" id="cWarning">—</div></div>
+<div class="card"><div class="small">Critical</div><div class="num" id="cCritical">—</div></div>
+</div>
+
+<div class="panel" style="margin:18px 0">
+<div style="display:flex;justify-content:space-between"><b>Fleet Workload Health</b><span class="small" id="healthLabel">—</span></div>
+<div class="health" style="margin-top:10px"><div id="healthBar" style="width:0%"></div></div>
+<div class="muted" id="healthHint"></div>
+</div>
+
+<table>
+<thead><tr><th>Cluster</th><th>Health</th><th>Nodes</th><th>Namespaces</th><th>Issues</th><th>Data Age</th></tr></thead>
+<tbody id="clusterRows"></tbody>
+</table>
+</div>
+
+<!-- ===================== CLUSTER DETAIL ===================== -->
+<div id="cluster" class="hidden">
+<div class="back" onclick="backFleet()">← Back to Fleet</div>
+<div class="header">
+  <div><h2 id="cname" style="margin:0"></h2><div id="chealth" class="small"></div></div>
+  <div style="text-align:right"><div class="small" id="cAge"></div>
+  <button class="btn" onclick="loadCluster()" style="margin-top:6px">↻ Refresh</button></div>
+</div>
+
+<div class="panel">
+<b>Cluster Health Summary</b>
+<div id="summary" class="small" style="margin-top:10px"></div>
+</div>
+
+<div class="metrics" style="margin-top:18px" id="metricCards"></div>
+
+<div class="grid" style="margin-top:18px">
+<div>
+<table>
+<thead><tr><th>Severity</th><th>Resource</th><th>Reason</th><th>Last Seen</th></tr></thead>
+<tbody id="alertRows"></tbody>
+</table>
+</div>
+<div class="panel">
+<b>Needs Attention</b>
+<div id="needsAttention"></div>
+</div>
+</div>
+</div>
+
+</div>
+
+<!-- ===================== MODAL ===================== -->
+<div id="overlay">
+<div id="modal">
+<span class="close" onclick="closeModal()">✕</span>
+<h3 id="mtitle"></h3>
+<div id="mlist"></div>
+</div>
+</div>
+
+<script>
+const API = "";          // same origin
+let SNAP = null;         // last cluster snapshot for modal lookups
+const $ = id => document.getElementById(id);
+const SEV_DOT = {r:"r", y:"y", g:"g"};
+
+function showErr(msg){ const e=$("err"); e.style.display="block"; e.textContent="⚠ "+msg; }
+function clearErr(){ $("err").style.display="none"; }
+
+async function getJSON(path){
+  const res = await fetch(API+path, {cache:"no-store"});
+  if(!res.ok){ throw new Error(path+" → HTTP "+res.status+" "+(await res.text())); }
+  return res.json();
+}
+
+// ---------- Fleet ----------
+async function loadFleet(){
+  try{
+    clearErr();
+    const f = await getJSON("/api/fleet");
+    $("cClusters").textContent = f.clusters_total;
+    $("cHealthy").textContent  = f.healthy;
+    $("cWarning").textContent  = f.warning;
+    $("cCritical").textContent = f.critical;
+
+    $("healthBar").style.width = f.pod_health_pct + "%";
+    $("healthBar").style.background = f.pod_health_pct>=90 ? "#22c55e" : f.pod_health_pct>=60 ? "#f59e0b" : "#ef4444";
+    $("healthLabel").textContent = f.pod_health_pct + "% Pods Running";
+    $("healthHint").textContent = f.pods_running + " / " + f.pods_total + " pods in Running phase";
+    $("refreshInfo").textContent = "Last refresh • data age " + f.data_age_s + "s";
+
+    const dotClass = h => h==="Healthy"?"g":h==="Warning"?"y":"r";
+    $("clusterRows").innerHTML = f.clusters.map(c =>
+      `<tr onclick="loadCluster('${c.name}')">
+         <td>${c.name}</td>
+         <td><span class="dot ${dotClass(c.health)}"></span>${c.health}</td>
+         <td>${c.nodes}</td><td>${c.namespaces}</td>
+         <td><span class="badge">${c.issues}</span></td>
+         <td>${c.last_seen_s}s</td>
+       </tr>`).join("");
+  }catch(e){ showErr("Failed to load fleet: "+e.message); }
+}
+
+// ---------- Cluster detail ----------
+async function loadCluster(){
+  try{
+    clearErr();
+    $("fleet").classList.add("hidden");
+    $("cluster").classList.remove("hidden");
+    const c = await getJSON("/api/cluster");
+    SNAP = c;
+    $("cname").textContent = c.name;
+    $("chealth").textContent = "Health: " + c.health + " · " + c.nodes + " node(s) · " + c.namespaces + " namespaces";
+    $("cAge").textContent = "Data age • " + c.last_seen_s + "s";
+    $("summary").textContent = healthSummary(c);
+
+    const m = c.metrics;
+    const card = (key,label,cls) => {
+      const d = m[key]; const zero = d.count===0 ? " zero":"";
+      return `<div class="metric ${cls}${zero}" onclick='showModal(${JSON.stringify(label)},${JSON.stringify(d.items)})'>
+                <div class="small">${label}</div><div class="big">${d.count}</div></div>`;
+    };
+    $("metricCards").innerHTML =
+      card("restart_loops","Restart Loops","red") +
+      card("failed_pending","Failed / Pending","amber") +
+      card("node_pressure","Node Pressure","amber") +
+      card("node_unavailable","Node Unavailable","red");
+
+    $("alertRows").innerHTML = c.alerts.length
+      ? c.alerts.map(a =>
+          `<tr><td><span class="dot ${SEV_DOT[a.sev]}"></span></td>
+               <td>${a.resource}</td><td>${a.reason}</td><td>${a.last}s ago</td></tr>`).join("")
+      : `<tr><td colspan="4" class="small">No active issues 🎉</td></tr>`;
+
+    $("needsAttention").innerHTML = c.alerts.length
+      ? c.alerts.slice(0,5).map(a =>
+          `<div class="item">${a.sev==="r"?"🔴":"🟡"} ${a.resource}<br><span class="small">${a.reason}</span></div>`).join("")
+      : `<div class="item small">Nothing needs attention.</div>`;
+  }catch(e){ showErr("Failed to load cluster: "+e.message); }
+}
+
+function healthSummary(c){
+  const m=c.metrics, parts=[];
+  if(m.node_unavailable.count>0) parts.push(m.node_unavailable.count+" node unavailable");
+  if(m.node_pressure.count>0)    parts.push(m.node_pressure.count+" node under pressure");
+  if(m.restart_loops.count>0)    parts.push(m.restart_loops.count+" restarting container(s)");
+  if(m.failed_pending.count>0)   parts.push(m.failed_pending.count+" failed/pending workload(s)");
+  if(parts.length===0) return "Cluster is healthy. "+c.pods_running+"/"+c.pods_total+" pods Running, no operational issues detected.";
+  return "Health is derived from live operational signals: "+parts.join(", ")+".";
+}
+
+function backFleet(){ $("cluster").classList.add("hidden"); $("fleet").classList.remove("hidden"); loadFleet(); }
+
+// ---------- Modal ----------
+function showModal(title, items){
+  $("mtitle").textContent = title + " (" + items.length + ")";
+  $("mlist").innerHTML = items.length
+    ? items.map(i => "<div class='item'>"+i+"</div>").join("")
+    : "<div class='item small'>None — this signal is clear.</div>";
+  $("overlay").style.display = "flex";
+}
+function closeModal(){ $("overlay").style.display="none"; }
+$("overlay").onclick = e => { if(e.target===$("overlay")) closeModal(); };
+
+// ---------- Boot + auto refresh ----------
+loadFleet();
+setInterval(() => { if(!$("fleet").classList.contains("hidden")) loadFleet(); }, 15000);
+</script>
+</body>
+</html>
